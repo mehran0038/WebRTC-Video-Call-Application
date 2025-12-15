@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC Test Page</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .test-container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+        .info { background-color: #d1ecf1; color: #0c5460; }
+        .btn {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover { background: #0056b3; }
+        .btn:disabled { background: #6c757d; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>WebRTC Video Call - Test Page</h1>
+        
+        <div id="status" class="status info">Initializing...</div>
+        
+        <h3>Browser Compatibility Check</h3>
+        <div id="browserCheck"></div>
+        
+        <h3>Media Devices Test</h3>
+        <button id="testMedia" class="btn">Test Camera & Microphone</button>
+        <div id="mediaStatus"></div>
+        
+        <h3>WebRTC Connection Test</h3>
+        <button id="testWebRTC" class="btn">Test WebRTC</button>
+        <div id="webrtcStatus"></div>
+        
+        <h3>Signaling Server Test</h3>
+        <button id="testSignaling" class="btn">Test Signaling Server</button>
+        <div id="signalingStatus"></div>
+        
+        <h3>Quick Start</h3>
+        <p>If all tests pass, you can start using the video call application:</p>
+        <a href="index.html" class="btn" style="text-decoration: none; display: inline-block;">Open Video Call App</a>
+    </div>
+
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+        const statusDiv = document.getElementById('status');
+        const browserCheckDiv = document.getElementById('browserCheck');
+        const mediaStatusDiv = document.getElementById('mediaStatus');
+        const webrtcStatusDiv = document.getElementById('webrtcStatus');
+        const signalingStatusDiv = document.getElementById('signalingStatus');
+        
+        function updateStatus(message, type = 'info') {
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+        }
+        
+        function addStatus(div, message, type = 'info') {
+            const statusEl = document.createElement('div');
+            statusEl.className = `status ${type}`;
+            statusEl.textContent = message;
+            div.appendChild(statusEl);
+        }
+        
+        // Browser compatibility check
+        function checkBrowserCompatibility() {
+            const checks = [
+                { name: 'WebRTC Support', test: () => !!(window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection) },
+                { name: 'getUserMedia Support', test: () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) },
+                { name: 'WebSocket Support', test: () => !!window.WebSocket },
+                { name: 'HTTPS Context', test: () => location.protocol === 'https:' || location.hostname === 'localhost' }
+            ];
+            
+            checks.forEach(check => {
+                const result = check.test();
+                addStatus(browserCheckDiv, `${check.name}: ${result ? '✅ Supported' : '❌ Not Supported'}`, result ? 'success' : 'error');
+            });
+        }
+        
+        // Test media devices
+        document.getElementById('testMedia').addEventListener('click', async () => {
+            mediaStatusDiv.innerHTML = '';
+            addStatus(mediaStatusDiv, 'Requesting camera and microphone access...', 'info');
+            
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                addStatus(mediaStatusDiv, '✅ Camera and microphone access granted', 'success');
+                
+                // Check video tracks
+                const videoTracks = stream.getVideoTracks();
+                if (videoTracks.length > 0) {
+                    addStatus(mediaStatusDiv, `✅ Video device: ${videoTracks[0].label || 'Unknown'}`, 'success');
+                } else {
+                    addStatus(mediaStatusDiv, '⚠️ No video devices found', 'error');
+                }
+                
+                // Check audio tracks
+                const audioTracks = stream.getAudioTracks();
+                if (audioTracks.length > 0) {
+                    addStatus(mediaStatusDiv, `✅ Audio device: ${audioTracks[0].label || 'Unknown'}`, 'success');
+                } else {
+                    addStatus(mediaStatusDiv, '⚠️ No audio devices found', 'error');
+                }
+                
+                // Stop the stream
+                stream.getTracks().forEach(track => track.stop());
+                
+            } catch (error) {
+                addStatus(mediaStatusDiv, `❌ Media access denied: ${error.message}`, 'error');
+            }
+        });
+        
+        // Test WebRTC
+        document.getElementById('testWebRTC').addEventListener('click', async () => {
+            webrtcStatusDiv.innerHTML = '';
+            addStatus(webrtcStatusDiv, 'Testing WebRTC peer connection...', 'info');
+            
+            try {
+                const pc = new RTCPeerConnection({
+                    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                });
+                
+                addStatus(webrtcStatusDiv, '✅ RTCPeerConnection created successfully', 'success');
+                
+                // Test ICE gathering
+                pc.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        addStatus(webrtcStatusDiv, '✅ ICE candidate generated', 'success');
+                    }
+                };
+                
+                // Create a dummy offer to test offer/answer
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                addStatus(webrtcStatusDiv, '✅ Offer created successfully', 'success');
+                
+                pc.close();
+                addStatus(webrtcStatusDiv, '✅ WebRTC test completed successfully', 'success');
+                
+            } catch (error) {
+                addStatus(webrtcStatusDiv, `❌ WebRTC test failed: ${error.message}`, 'error');
+            }
+        });
+        
+        // Test signaling server
+        document.getElementById('testSignaling').addEventListener('click', () => {
+            signalingStatusDiv.innerHTML = '';
+            addStatus(signalingStatusDiv, 'Connecting to signaling server...', 'info');
+            
+            try {
+                const socket = io('http://localhost:3000');
+                
+                socket.on('connect', () => {
+                    addStatus(signalingStatusDiv, '✅ Connected to signaling server', 'success');
+                    socket.disconnect();
+                });
+                
+                socket.on('connect_error', (error) => {
+                    addStatus(signalingStatusDiv, `❌ Failed to connect to signaling server: ${error.message}`, 'error');
+                });
+                
+                // Timeout after 5 seconds
+                setTimeout(() => {
+                    if (!socket.connected) {
+                        addStatus(signalingStatusDiv, '❌ Connection timeout', 'error');
+                        socket.disconnect();
+                    }
+                }, 5000);
+                
+            } catch (error) {
+                addStatus(signalingStatusDiv, `❌ Signaling test failed: ${error.message}`, 'error');
+            }
+        });
+        
+        // Initialize tests
+        window.addEventListener('load', () => {
+            updateStatus('Ready for testing', 'success');
+            checkBrowserCompatibility();
+        });
+    </script>
+</body>
+</html>
